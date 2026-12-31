@@ -16,7 +16,7 @@
 studio/
   server.py            # aiohttp 服务（8199）：生成 / 结果 / 翻译 / 上传 / 云端代理
   index.html           # 暗房 DARKROOM 界面（单文件，无外部依赖）
-  app_launcher.pyw     # 桌面启动器：隐藏拉起服务 + 独立应用窗口，无黑框
+  app_launcher.pyw     # 桌面客户端：无边框原生窗口 + 自定义标题栏三键 + 托盘 + 单实例，隐藏拉起服务
   make_shortcut.py     # 生成桌面快捷方式（pythonw + 图标）
   app.ico              # 应用图标
   使用说明.txt          # 用户说明
@@ -109,5 +109,6 @@ JSX 只能以 `#target photoshop` 开头，**不能写 `# -*- coding -*-`**（Ex
 
 ## 版本
 
+- **v1.2.0** — Liquid Glass 暗夜版：高饱和流动景深壁纸（极光 + 指针环境光）、真半透明暗玻璃（blur 26–30 / saturate 180% / 渐变描边折射 / 镜面高光跟随指针 / 3D 倾斜 / squircle 圆角）、悬浮胶囊顶栏 + 分段滑块 spring 指示器、内凹玻璃上传槽；桌面客户端改无边框窗口 + 自绘标题栏三键（最小化 / 最大化还原 / 关闭到托盘，可拖拽品牌区）
 - **v1.1.0** — 暗房 DARKROOM 界面重写；桌面启动器（无黑框 + 独立窗口 + 图标）；云端 ModelScope 引擎（Z-Image-Turbo / Qwen-Image / Qwen-Image-Edit，base64 data URL 实测可用）；中→英提示词翻译（在线 + 离线词典兜底）；修复云端改图 5MB 限制（自动压缩）；本地改图默认强度降至 0.35 并加走形提示
 - **v1.0.0** — ComfyUI × Photoshop 局部重绘：SDXL Inpaint 9 通道、选区 patch 裁剪、羽化贴回
