@@ -18,3 +18,8 @@ __pycache__/
 # 系统
 Thumbs.db
 desktop.ini
+studio/__pycache__/
+studio/edge_profile/
+studio/out/
+studio/*.log
+studio/*.tmp

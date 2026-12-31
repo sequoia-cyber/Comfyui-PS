@@ -1,22 +1,52 @@
-# ComfyUI × Photoshop 局部重绘
+# ComfyUI 图片工坊 · 暗房 DARKROOM
 
-用本地 ComfyUI 给 Photoshop 加「生成式填充」能力。框选区域 → 运行脚本 → 结果自动成为新图层。
+一套给本地 ComfyUI 配的「图像工坊」：独立 Web/桌面应用（文生图 / 文改图，本地 + 云端双引擎）+ Photoshop 局部重绘插件。
+针对 **8GB 显存（RTX 4060 Ti）** 调优，不依赖云端也能跑真实照片级出图。
 
-针对 **8GB 显存** 优化，可处理 6000×4000 单反照片。
+## 两个入口
 
-## 效果
-
-| 场景 | 结果 |
+| 入口 | 说明 |
 |---|---|
-| 去除电线杆 / 木架 / 杂物 | 选区内重绘为自然内容 |
-| 生成式扩展 | 扩大画布后填充新区域 |
-| 选区外 | **像素级不变** |
+| **图片工坊（Studio）** | 暗房主题界面，文生图 / 文改图，本地 SDXL / SD1.5 与云端 Qwen · Z-Image 可选，中文提示词自动译英文 |
+| **PS 插件（WorkBuddy.jsx）** | Photoshop 框选 → 脚本 → 结果自动成为新图层；选区外像素级不变 |
 
-实测（6000×4000 森林照片去木架）：28 步 / 约 25 秒，输出原尺寸，变更仅 0.65% 像素。
+## 目录
 
-## 技术方案
+```
+studio/
+  server.py            # aiohttp 服务（8199）：生成 / 结果 / 翻译 / 上传 / 云端代理
+  index.html           # 暗房 DARKROOM 界面（单文件，无外部依赖）
+  app_launcher.pyw     # 桌面启动器：隐藏拉起服务 + 独立应用窗口，无黑框
+  make_shortcut.py     # 生成桌面快捷方式（pythonw + 图标）
+  app.ico              # 应用图标
+  使用说明.txt          # 用户说明
+bridge/bridge.py       # PS 文件桥接 + 选区 patch 裁剪 + 贴回合成
+photoshop/WorkBuddy.psx.jsx  # PS ExtendScript 入口
+scripts/               # ComfyUI 启动脚本（含 bridge 延迟启动）
+docs/ComfyUI 使用说明.txt
+prompt.txt             # PS 插件提示词（脚本读取）
+```
 
-**SDXL Inpaint（9 通道）** — 这是关键。
+## 图片工坊 · 功能
+
+- **文生图**：本地 CheckpointLoader → KSampler，或云端 `Tongyi-MAI/Z-Image-Turbo`（约 10 秒）/ `Qwen/Qwen-Image`
+- **文改图**：本地上传 → img2img（重绘强度默认 0.35，>0.5 会重画五官并提示）；云端 `Qwen/Qwen-Image-Edit-2509` 指令式改图（保留主体、只改指定内容）
+- **中 → 英提示词翻译**：`POST /api/translate`，MyMemory 免费接口为主，失败降级内置词典（180+ 词条）；本地引擎生成时自动翻译并回填
+- **云端引擎**：ModelScope 推理 API，token 读 `F:/PS2026 and ComfyUI/modelscope_token.txt`（每行一个，`#` 开头为注释）
+- **大图兼容**：云端提交前自动压成 ≤4.3MB JPEG（长边 1536），本地照片按最长边 1024/768 推理
+- **界面**：暗房主题（近黑 `#0A0A0B` + 保险灯橙红 `#FF4A1F` + 暖纸白 `#F2EEE6`），颗粒、自绘光标、显影动画、底片条历史、滚动字幕；对比度全项 ≥ 4.5:1（最低 5.04:1）
+
+### 启动
+
+1. 跑一次 `studio/make_shortcut.py` 创建桌面「图片工坊」快捷方式（或直接双击 `studio/app_launcher.pyw` 的快捷方式）
+2. 双击桌面「图片工坊」：后台静默启动 Studio(8199) 与 ComfyUI(8188)，Edge 应用模式弹出一个独立窗口（无标签页 / 地址栏）
+3. ComfyUI 首次加载 1~2 分钟，页面状态 5 秒轮询自动变为「运行中」
+
+也可手动：`python studio/server.py` → 浏览器打开 `http://127.0.0.1:8199`
+
+## PS 插件 · 技术方案
+
+**SDXL Inpaint（9 通道）** — 这是关键：
 
 ```
 UNETLoader(SDXL inpaint UNet)
@@ -25,136 +55,59 @@ UNETLoader(SDXL inpaint UNet)
   + KSampler(dpmpp_2m / karras, cfg 7, denoise 0.9, 28 步)
 ```
 
-**踩过的坑**（这些都在 8GB 卡上实测过）：
+踩坑记录（均在 8GB 卡实测）：
 
 | 方案 | 结果 |
 |---|---|
 | SD1.5 + majicMIX | 效果差，达不到可用水平 |
-| SDXL base + `VAEEncodeForInpaint`（4 通道） | **生成纯色块** |
+| SDXL base + `VAEEncodeForInpaint`（4 通道） | 生成纯色块 |
 | SDXL inpaint + `VAEEncodeForInpaint` | 仍是纯色块 |
 | **SDXL inpaint + `InpaintModelConditioning`（9 通道）** | ✅ 正常 |
 | BrushNet (SD1.5) | 能出内容，但大选区不自然 |
-| FLUX.1 Fill Q4 (6.5GB) | 8GB 显存跑不动（采样卡死 0/20） |
+| FLUX.1 Fill Q4 (6.5GB) | 8GB 显存跑不动（采样卡死） |
 
-**patch 尺寸铁律**：patch 必须 ≥ 选区 1.8 倍。patch 比选区小会截断 → 硬边方块。
-
-## 目录
+patch 尺寸铁律：**patch ≥ 选区 1.8 倍**，否则选区被截断出现硬边方块。
 
 ```
-bridge/bridge.py            # 文件桥接 + 裁剪 patch + 贴回合成
-photoshop/WorkBuddy.psx.jsx # PS ExtendScript 入口
-scripts/start_comfyui.bat   # 启动器（含 bridge 延迟启动）
-scripts/start_bridge_delayed.bat
-docs/ComfyUI 使用说明.txt
-prompt.txt                  # 提示词（脚本读取）
+Photoshop (JSX) ──导出原图+蒙版→ inbox/
+        ▼
+bridge.py 裁剪选区周围 patch（≥1.8×）→ ComfyUI (8188) SDXL Inpaint 9 通道
+        ▼
+bridge.py 羽化蒙版贴回原尺寸 + 亮度匹配 → outbox/ → PS 粘贴为新图层
 ```
 
-## 架构
+提示词写「这里应该是什么」，不是「去掉什么」：
 
 ```
-Photoshop (JSX)
-    │  导出原图 + 选区蒙版 → inbox/
-    ▼
-bridge.py  ← 文件轮询
-    │  裁剪选区周围 patch（≥选区 1.8×）
-    ▼
-ComfyUI (8188)  SDXL Inpaint 9 通道
-    │
-    ▼
-bridge.py
-    │  羽化蒙版贴回原尺寸 + 亮度匹配 → outbox/
-    ▼
-Photoshop 粘贴为新图层
+✗ remove pole                   → 模型自由发挥
+✓ clear blue sky, soft clouds   → 正确
 ```
-
-选址外像素完全不动，因为没有缩放整图。
 
 ## 部署
 
-### 1. 依赖
+模型（仓库不含）：
 
-- ComfyUI（含 `comfyui-inpaint-nodes`）
-- 模型放 `models/`：
-  - `diffusion_models/sdxl_inpaint_unet_fp16.safetensors` (4.9GB)
-  - `checkpoints/sd_xl_base_1.0.safetensors` (6.6GB)
+- `models/checkpoints/sd_xl_base_1.0.safetensors` (6.6GB) + 写实/动漫 SD1.5
+- `models/diffusion_models/sdxl_inpaint_unet_fp16.safetensors` (4.9GB)
+- ModelScope：`AI-ModelScope/stable-diffusion-xl-1.0-inpainting-0.1`、`AI-ModelScope/stable-diffusion-xl-base-1.0`
 
-下载源：ModelScope `AI-ModelScope/stable-diffusion-xl-1.0-inpainting-0.1`
-和 `AI-ModelScope/stable-diffusion-xl-base-1.0`。
-
-### 2. 装 PS 脚本
-
-**PS 2026 不扫描用户 Scripts 目录**，必须放全局：
+PS 脚本安装（PS 2026 不扫描用户 Scripts 目录）：
 
 ```
-C:\Program Files\Adobe\Adobe Photoshop 2026\Presets\Scripts\
+C:\Program Files\Adobe\Adobe Photoshop 2026\Presets\Scripts\WorkBuddy.jsx
 ```
 
-需管理员权限（`scripts/【重要】更新PS脚本.bat` 会自动提权）。放好后**完全重启 PS**。
-
-> JSX 里**不能有** `# -*- coding: utf-8 -*-`。PS ExtendScript 只认 `#target`，
-> 写了这行会报「语法错误 行1」。
-
-### 3. 改路径
-
-`bridge.py` 顶部、JSX 里的 `BRIDGE` / `PROMPT_FILE` 改成你的实际路径。
-
-### 4. 启动
-
-双击 `scripts/start_comfyui.bat`，等出现：
-
-```
-To see the GUI go to: http://127.0.0.1:8188
-```
-
-首次约 2 分钟（加载 11GB 模型），之后约 20 秒。
-
-## 用法
-
-1. PS 打开图片
-2. 矩形选框框住要处理的区域，羽化 3~8
-3. `文件 > 脚本 > WorkBuddy`
-4. 等待 → 结果成为新图层
-
-**提示词写「这里应该是什么」，不是「去掉什么」**：
-
-```
-✗ remove pole                    → 模型自由发挥，生成怪东西
-✓ clear blue sky, soft clouds    → 正确
-```
-
-按背景选模板：
-
-| 背景 | 提示词 |
-|---|---|
-| 天空 | `clear blue sky, soft clouds, natural sunlight, photorealistic` |
-| 森林 | `dark forest undergrowth, green ferns and tree trunks` |
-| 街道 | `empty street, clean pavement, natural daylight` |
-| 墙面 | `clean white wall, natural plaster texture` |
+JSX 只能以 `#target photoshop` 开头，**不能写 `# -*- coding -*-`**（ExtendScript 会报语法错误）。
+`bridge.py` 顶部与 JSX 里的路径改成你的实际路径。
 
 ## 已知限制
 
-- 一次处理一个区域，多个物体分开做
-- 选区尽量接近方形，细长条效果差
-- 选区 > 原图 30% 时 patch 触顶 1536，上下文不足，建议分区域
-- 首次启动慢（加载模型），之后快
+- 本地文改图是整图重绘：改背景/换物体请用云端 Qwen-Image-Edit；照片微调用 0.2~0.45（默认 0.35）
+- 云端接口单图 ≤ 5MB，已自动压缩；输出长边 1536 左右，要原图尺寸请走本地 PS 插件
+- 云端额度有限，批量出图仍建议本地
+- PS 插件一次处理一个区域；选区 > 原图 30% 时上下文不足，建议拆分
 
-## 悬崖记录：云端方案未打通
+## 版本
 
-试过 ModelScope Qwen-Image-Edit（效果确实达到 PS 水平）：
-
-| 上传方式 | 结果 |
-|---|---|
-| `data:image/png;base64` | 被忽略，走文生图，生成无关图片 |
-| 0x0.st / catbox / tmpfiles | 图床全部不可用 |
-| ModelScope `/api/v1/files/upload` | `upload_file_failed`，需 OSS 凭证 |
-
-API 只接受**服务端可访问的图片 URL**。有公网图床/服务器就能用，代码在
-`bridge.py` 的 `cloud_edit()` 里。
-
-另有两点：
-- `size` 参数必须显式传（`"1024x1024"`），否则输出比例错误
-- 模型需先绑定阿里云账号才能调 API
-
-## License
-
-自用工具，随手开源。
+- **v1.1.0** — 暗房 DARKROOM 界面重写；桌面启动器（无黑框 + 独立窗口 + 图标）；云端 ModelScope 引擎（Z-Image-Turbo / Qwen-Image / Qwen-Image-Edit，base64 data URL 实测可用）；中→英提示词翻译（在线 + 离线词典兜底）；修复云端改图 5MB 限制（自动压缩）；本地改图默认强度降至 0.35 并加走形提示
+- **v1.0.0** — ComfyUI × Photoshop 局部重绘：SDXL Inpaint 9 通道、选区 patch 裁剪、羽化贴回
